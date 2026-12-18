@@ -1,0 +1,123 @@
+{
+  "name": "LendLoop \u2014 Request notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "request-webhook",
+      "name": "Request webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify the HMAC signature Convex sent. Secret comes from the n8n\n// environment / credentials \u2014 never hard-code it in the workflow.\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WEBHOOK_SECRET is not set in n8n');\nconst item = $input.first().json;\nconst headers = item.headers || {};\nconst signature = headers['x-lendloop-signature'] || '';\n// Prefer the raw body when the Webhook node provides it; otherwise\n// re-serialise the parsed body (key order is preserved by JSON.parse).\nconst rawBody = typeof item.body === 'string' ? item.body : JSON.stringify(item.body);\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');\nconst a = Buffer.from(signature);\nconst b = Buffer.from(expected);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n  throw new Error('Invalid LendLoop webhook signature \u2014 rejecting');\n}\nconst payload = typeof item.body === 'string' ? JSON.parse(item.body) : item.body;\nreturn [{ json: payload }];"
+      },
+      "id": "verify-hmac-signature",
+      "name": "Verify HMAC signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mock notification: swap this node for Email/Slack/Discord in production.\n// Only the fields Convex sent (IDs, status, dates) are used here.\nconst crypto = require('crypto');\nconst p = $input.first().json;\nconst recipientRole = p.event === 'request.created' ? 'owner' : 'borrower';\nconst message = `[LendLoop] ${p.event} for request ${p.requestId} ` +\n  `(${p.startDate} to ${p.endDate}), status: ${p.status}. Notify the ${recipientRole}.`;\nconsole.log(message);\nconst body = JSON.stringify({\n  requestId: p.requestId,\n  type: 'n8n.notification',\n  detail: `Notification for ${recipientRole} delivered (mock channel)`,\n  idempotencyKey: `delivered:${p.event}:${p.requestId}`,\n});\nconst signature = 'sha256=' + crypto\n  .createHmac('sha256', $env.LENDLOOP_WEBHOOK_SECRET)\n  .update(body)\n  .digest('hex');\nreturn [{ json: { body, signature } }];"
+      },
+      "id": "notify-user-(mock)",
+      "name": "Notify user (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/automation-event",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "write-back-delivery",
+      "name": "Write back delivery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Request webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC signature": {
+      "main": [
+        [
+          {
+            "node": "Notify user (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify user (mock)": {
+      "main": [
+        [
+          {
+            "node": "Write back delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

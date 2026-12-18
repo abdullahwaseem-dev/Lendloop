@@ -1,0 +1,46 @@
+{
+  "name": "LendLoop \u2014 Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Central failure visibility: point both LendLoop workflows' Error\n// Workflow setting at this workflow. Swap the log for Slack/email/PagerDuty.\nconst e = $input.first().json;\nconst message = `[LendLoop] Workflow \"${e.workflow?.name}\" failed at ` +\n  `\"${e.execution?.lastNodeExecuted}\": ${e.execution?.error?.message}`;\nconsole.error(message);\nreturn [{ json: { message, executionId: e.execution?.id } }];"
+      },
+      "id": "log-failure-(mock-alert)",
+      "name": "Log failure (mock alert)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Error trigger": {
+      "main": [
+        [
+          {
+            "node": "Log failure (mock alert)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
